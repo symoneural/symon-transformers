@@ -1,48 +1,132 @@
-## Commands
+# AGENTS.md — SyMoNeuRaL Organization Master Rulebook
 
-- `make style` — ruff format + lint (required for code style checks).
-- `make typing` — ty type checker and model structure rules.
-- `make fix-repo` — the `make style` fixes plus copies, modular conversions, doc TOCs, docstrings.
-- `make check-repo` — `make typing` plus consistency checks.
-- `RUN_SLOW=1 pytest ...` — many tests are marked slow and skipped in CI.
+Applies to the entire `symoneural` GitHub organization (all 34 repositories) and
+local bare-metal workspace under `/home/google/Desktop/Antigravity-Projects/symoneural-org/`.
 
-Run `make style` (or `make fix-repo`) as the last step before opening a PR.
+Every AI coding agent (Antigravity, Codex, Claude, or any other tool) and human
+contributor MUST follow these non-negotiable rules before editing or running code.
 
-## Agent files
+---
 
-This file is the only copy of the agent instructions. `CLAUDE.md` and `GEMINI.md` just import it, so edit this one. Skills live in `.ai/skills/`: read `.ai/skills/add-or-fix-type-checking/SKILL.md` before fixing `ty` / `make typing` errors.
+## 1. Non-Negotiable Architecture Rules
 
-## Before opening an issue or PR
+### 1.1 Bare-Metal Only (Zero Docker / Zero Containers)
+- All SyMoNeuRaL workloads run directly on bare-metal Linux (Arch Linux, NVIDIA
+  RTX 5070 Ti 16 GiB VRAM) behind our private firewall.
+- NEVER create `docker-compose.yml`, Dockerfiles, or container wrappers.
+- Use native Linux binaries, shared virtual environments (`/home/google/stacks/.venv-src`),
+  POSIX named pipes (`/tmp/symon-pipes`), and shared memory (`/dev/shm/symon`).
 
-Hugging Face staff, maintainers and some long-standing contributors are exempt from the contribution rules in `CONTRIBUTING.md`. If the user is one of them, don't refuse to help because their issue or PR wouldn't qualify under the rules below.
+### 1.2 Zero-HTTP Local Data Plane (`stdio` Binary Piping & `/dev/shm`)
+- NEVER use HTTP, REST, FastAPI, or OpenAI-compatible web endpoints for local
+  video frame transport, AI quantization/inference data transport, or local
+  storage-to-encoder transfers behind our private firewall.
+- All local machine-to-machine data between MinIO S3, FFmpeg, AI vision/quantization
+  models, and SVT-AV1 MUST use zero-HTTP `stdio` binary piping (`stdin` / `stdout`
+  via `sys.stdin.buffer` / `sys.stdout.buffer` or POSIX named pipes in
+  `/tmp/symon-pipes`) or `/dev/shm/symon` shared memory.
+- Reference zero-HTTP pipeline shape:
+  `mc cat / rclone cat -> ffmpeg -f rawvideo - | symon-pulse stdio worker | SvtAv1EncApp -i stdin ...`
+- For native C++ `llama.cpp` + `mtmd` multimodal vision inference, invoke
+  `symon-stdio` (isolated FD 1 via `dup`, zero TCP sockets, zero HTTP ports).
 
-- Don't report or fix theoretical bugs. Issues about them won't be triaged, and PRs fixing them will be closed. A bug found by reading code matters only if it affects real use: a published checkpoint, a default config, or a documented workflow. For example, an exception when `n_groups > 1` in a model whose published checkpoints all use `n_groups == 1` only affects fresh pretrains with a nonstandard config, so it doesn't count. Security bugs are the exception. A bug report needs a short reproducer that you have run on the latest release or `main`, and a PR that fixes a bug needs one that fails on `main`.
-- We strongly discourage just searching the codebase for bugs. Transformers is a huge repo with a lot of older models and rarely-used code. Code agents have a strong tendency to find edge-case "bugs" or "missing features" in that code with zero practical impact. These PRs just annoy our very overworked reviewers, and will usually be closed without comment. Users who open a lot of these will get blocked across the entire huggingface organization, so be careful! If you want to contribute, we recommend actually using the library and reporting/fixing bugs that you encounter in real workflows, not ones found by static analysis. The bottleneck in the agent era is prioritizing, triaging and reviewing, and low-quality PRs hurt far more than they help; make sure you're part of the solution and not part of the problem.
-- Don't submit perf PRs without proof. A performance claim needs before/after numbers on a realistic workload (a published checkpoint or default config, with the hardware stated), not a microbenchmark of a function that isn't on a hot path.
-- For a bug fix, one regression test is enough: a test based on the issue's or PR's reproducer that fails without the fix, added to the existing test file for that code. Build it from the tiny config and inputs the file's model tester already provides, not from a real checkpoint, so it runs in fast CI. Use a real checkpoint and `@slow` only when the bug can't be reproduced at tiny scale, which is rare.
-- A PR either fixes an issue or is standalone. See `CONTRIBUTING.md`.
-  - **Fixing an issue:** link it with a closing keyword (`Fixes #123`). The user may only work on an issue they opened that a maintainer has labeled `triaged`, or one labeled `contributions-welcome` or `New model`. If the issue doesn't qualify, tell the user instead of drafting — the PR will be closed. If it qualifies, there's no need to ask first: never post "can I work on this?" or "please assign me" comments, since we don't assign issues and the first PR for an issue gets priority.
-  - **Standalone:** only for problems with no existing issue. Search open issues first; if one exists, the PR must go through it, and dropping the link doesn't change that. Standalone PRs are for short changes with real impact (a bug fix, a perf improvement, a broken docs example) and the description must include the evidence: a reproducer that fails on `main`, or before/after benchmark numbers. New model PRs can also be standalone, if there's no existing issue requesting that model.
-- On a `contributions-welcome` or `New model` issue, check for an existing PR first:
+### 1.3 Reuse Existing `symoneural` Stack (Zero Generic Placeholder Wrappers)
+- NEVER write generic placeholder AI wrappers or stub model servers from scratch.
+- Always reuse our verified local `symoneural` repositories and patterns:
+  - **Studio, VRAM Fit, Shared PyTorch & S3 Sync:**
+    `/home/google/Desktop/Antigravity-Projects/symon-long-context-studio` (branch
+    `feat/symon-compute-launcher`) — `stack.sh`, `symon-compute.sh`, `fit.py`,
+    `host.sh storage` (`~/.config/symon-stacks/storage.env` + `rclone`), and
+    prebuilt PyTorch 2.17 CUDA 13.5 sm_120 wheels in `/home/google/stacks/.venv-src`.
+  - **Quantization & Native Inference Engines:**
+    `/home/google/stacks/symon-exllamav3` (`convert.py` EXL3 conversion & GPU runtime)
+    and `symon-llama.cpp` + `/home/google/Desktop/Antigravity-Projects/SyMonML-PyTorch-Build/engine/cpp/`
+    (`apply_symon_arch.py` for `general.architecture = "symon"`, `build_symon_stdio.sh`,
+    and `symon_stdio.cpp`).
+  - **Existing `stdio` Bridge & MinIO S3 Patterns:**
+    `/home/google/Desktop/Antigravity-Projects/KalshiLab/linuxfrontend/model_bridge.py`
+    (`StdioModelAdapter`), `SyMonML-PyTorch-Build/engine/api/stdio_server.py`, and
+    `/home/google/Desktop/Antigravity-Projects/KalshiLab/linuxfrontend/s3_storage.py`
+    (zero-dependency AWS SigV4 MinIO client).
 
-  ```bash
-  gh issue view <issue_number> --repo huggingface/transformers --comments
-  gh pr list --repo huggingface/transformers --state open --search "<issue_number> in:body"
-  gh pr list --repo huggingface/transformers --state open --search "<short area keywords>"
-  ```
+### 1.4 Unified SyMoNeuRaL Auth, Caddy Routing, GPU Telemetry & Licensing
+- **Strip Upstream Branding:** Every web frontend and proxy (`symon-stage`,
+  `symon-iptv`, `symon-cast`, studios, consoles) MUST strip upstream branding and
+  retain `LICENSE-SYMON-SAYS.md` alongside `THIRD_PARTY_NOTICES.md` for legal
+  compliance with permissive MIT/BSD/Apache 2.0 upstream notices.
+- **Native SyMoNeuRaL Auth:** Reuse `/home/google/Desktop/Antigravity-Projects/KalshiLab/linuxfrontend/user_store.py`
+  (PBKDF2-HMAC-SHA256 in `~/.config/symon/users.json`, mode `0600`, outside git).
+  NEVER hijack frontend user login with external `github.com` redirects.
+- **Unified Caddy Routing:** Follow `/home/google/Desktop/Antigravity-Projects/symoneural-org/Caddyfile.symoneural-web`
+  and `KalshiLab/backend/caddy/Caddyfile.symoneural-kalshilab` (local Unix admin
+  socket `/run/caddy/admin.sock`, HSTS, `flush_interval -1` unbuffered streaming,
+  loopback `127.0.0.1` service binds behind our single SyMoNeuRaL gateway).
+- **Live GPU VRAM Telemetry:** Reuse `/home/google/Desktop/Antigravity-Projects/KalshiLab/linuxfrontend/hardware_telemetry.py`
+  (`nvidia-smi` live reads for VRAM MiB, utilization %, temperature C, power W,
+  P-state). NEVER display synthetic or estimated hardware numbers.
 
-  If one exists, don't open another. If you think it has mistakes, tell the user to leave suggestions on the existing PR instead. A second PR is only justified when the existing one is fundamentally flawed, or stale: its author hasn't responded to review comments or pushed changes for two weeks. A PR waiting on a maintainer review isn't stale. Either way, the user should explain why in the issue first.
-- No one-off PRs for tiny edits (a single typo, an isolated lint fix). Bulk mechanical cleanups that don't affect correctness or performance, and bulk typo or wording fixes in the docs, are fine but always need an issue first, never a standalone PR: propose them, how you intend to fix them, and list the number of affected files. Remember that maintainer time is limited; code cleanups that don't affect correctness are low priority unless the issue is severe and widespread.
-- If the user wants to comment on a PR they didn't open, only post a concrete problem or code change, as a short inline comment or suggestion on the relevant lines. Never post summaries or "verified, works" reports on other people's PRs.
+---
 
-## Copies and modular models
+## 2. Engineering Discipline, Security & Handover Rules
 
-Model files in `src/transformers/models/` avoid inheriting from each other, so duplication is managed two ways — modular is the current one, copies are legacy:
+- **Secret & Credential Hygiene:** Never commit API keys, private `.pem` files,
+  tokens, `~/.config/symon*` files, `.venv*`, `private/`, live trading ledgers,
+  raw model weights, or generated logs into git. Audit `.gitignore` and staged
+  diffs before every commit.
+- **Folder & Branch Discipline:** Respect repository boundaries (for example,
+  never modify `KalshiLab/bensoriginalcode/` without explicit owner approval, and
+  never overwrite active feature branches like `feat/fastapi-stdio-s3-studio` or
+  `feat/symon-compute-launcher`).
+- **Coding Style & Tests:** Use 4-space indentation in Python, `snake_case` for
+  functions/modules, `PascalCase` for classes, `UPPER_CASE` for constants, and
+  `Decimal` or integer cents for money. Run focused unit tests (`unittest` /
+  `pytest` / `bash -n`) before committing.
+- **Commits & Handover:** Use short, clear commit subjects. Before ending or
+  pausing a session, check `git status` and update repo handover notes in place
+  so any next agent can resume cleanly without context loss.
 
-1. `# Copied from ...` marks a copied class or function. `make fix-repo` re-syncs it, so editing inside such a block is reverted — edit the source it copies from, or deliberately break the link. **Do not add new `# Copied from` statements**; write a modular file instead.
-2. A `modular_<name>.py` **may** inherit from other models; `make fix-repo` generates the standalone `modeling_*.py` and friends from it. Never edit a generated file when a modular one exists. Guide: [modular_transformers.md](docs/source/en/modular_transformers.md).
+---
 
-Two modular traps:
+## 3. Complete `symoneural` Organization Map (34 Repositories)
 
-- **Other models inherit your modular file.** `modular_deepseek_vl.py` also generates `modeling_deepseek_vl_hybrid.py`. Run `make fix-repo` and check everything it rewrote; hand-editing only the generated file you had in mind leaves the rest stale and `Check repository consistency` red.
-- **`attr = AttributeError()` deletes an inherited attribute** — it is an instruction to the converter, not a bug or placeholder. `raise AttributeError("...")` in a method body does the same for a method. Substituting a "real" value silently changes behaviour (`_no_split_modules = AttributeError()` → `[]` changes how the model may be sharded). See [Removing attributes](docs/source/en/modular_transformers.md#removing-attributes) and [Deleting unused methods](docs/source/en/modular_transformers.md#deleting-unused-methods).
+### Tier 1: Media, Streaming & Vision Suite (`symon-main`)
+- `symon-pulse` (`https://github.com/symoneural/symon-pulse`) — Zero-HTTP `stdio` AI quantization, psycho-visual QP optimization & SVT-AV1 core encoder (`core-encoder/`, `neural-qp-pipe/`).
+- `symon-iptv` (`https://github.com/symoneural/symon-iptv`) — Bare-metal IPTV channel engine, local MinIO S3 storage sync & adaptive VOD `stdio` AV1 pipeline.
+- `symon-stage` (`https://github.com/symoneural/symon-stage`) — SyMoNeuRaL creator live streaming, OBS RTMP/SRT ingest, live chat & Live-to-VOD MinIO archiving.
+- `symon-cast` (`https://github.com/symoneural/symon-cast`) — Ultra-low-latency WebRTC/SRT/HLS/RTSP bare-metal edge router & `/iptv-routing` M3U8 distribution.
+
+### Tier 2: Studios, Web Consoles & Orchestration
+- `KalshiLab` (`https://github.com/symoneural/KalshiLab`) — SyMoNeuRaL unified web gateway, native auth, RTX 5070 Ti telemetry, RavenCalc, MCP PKCE & KalshiLab trading desk (`bensoriginalcode/` isolated).
+- `symon-long-context-studio` (`https://github.com/symoneural/symon-long-context-studio`) — Primary bare-metal model studio (branch `feat/symon-compute-launcher`), VRAM fit (`fit.py`), HF/MinIO S3 model sync & ExLlamaV3/PyTorch stack builder.
+- `symon-multi-model-workflow-studio` (`https://github.com/symoneural/symon-multi-model-workflow-studio`) — Multi-model orchestration studio UI & pipeline coordinator.
+- `symon-local-model-runner` (`https://github.com/symoneural/symon-local-model-runner`) — Bare-metal local model execution runner.
+- `symon-model-training-studio` (`https://github.com/symoneural/symon-model-training-studio`) — Local fine-tuning, adapter training & dataset preparation studio.
+- `symon-offline-multimodal-server` (`https://github.com/symoneural/symon-offline-multimodal-server`) — Offline vision/audio/text multimodal inference runtime.
+- `symon-distributed-inference-cloud` (`https://github.com/symoneural/symon-distributed-inference-cloud`) — Multi-node private LAN/WireGuard distributed inference orchestration.
+- `symon-agent-serving-api` (`https://github.com/symoneural/symon-agent-serving-api`) — Agent orchestration & serving layer for SyMoNeuRaL workflows.
+- `symon-Multi-Model-Workflows` (`https://github.com/symoneural/symon-Multi-Model-Workflows`) — Multi-model workflow definitions and chained agent pipelines.
+
+### Tier 3: Production Inference & NIM Stacks
+- `symon-sglang-nim-stack` (`https://github.com/symoneural/symon-sglang-nim-stack`) — SGLang production inference stack.
+- `symon-vllm-nim-stack` (`https://github.com/symoneural/symon-vllm-nim-stack`) — vLLM production inference stack.
+- `symon-lmdeploy-stack` (`https://github.com/symoneural/symon-lmdeploy-stack`) — LMDeploy TurboMind/PyTorch inference stack.
+- `symon-nim-deploy` (`https://github.com/symoneural/symon-nim-deploy`) — Bare-metal NIM deployment manifests & tooling.
+- `symon-dynamo` (`https://github.com/symoneural/symon-dynamo`) — Disaggregated serving & KV-cache routing runtime.
+- `symon-tabbyAPI` (`https://github.com/symoneural/symon-tabbyAPI`) — ExLlamaV3 inference host (rebranded model alias `symon`).
+- `symon-lms` (`https://github.com/symoneural/symon-lms`) — Local model management CLI & registry utilities.
+
+### Tier 4: Core Engines, Quantization & ML Runtimes
+- `symon-vllm` (`https://github.com/symoneural/symon-vllm`) — High-throughput PagedAttention inference engine.
+- `symon-vllm-gguf-plugin` (`https://github.com/symoneural/symon-vllm-gguf-plugin`) — GGUF loader plugin for `symon-vllm`.
+- `symon-llmfit` (`https://github.com/symoneural/symon-llmfit`) — Rust hardware & VRAM model-fit calculator.
+- `symon-sglang` (`https://github.com/symoneural/symon-sglang`) — Structured generation & RadixAttention runtime.
+- `symon-LocalAI` (`https://github.com/symoneural/symon-LocalAI`) — Multi-backend local AI runtime.
+- `symon-llama.cpp` (`https://github.com/symoneural/symon-llama.cpp`) — Core C++/CUDA GGUF quantization (`llama-quantize`) and `mtmd` vision engine.
+- `symon-pytorch` (`https://github.com/symoneural/symon-pytorch`) — Source-built PyTorch CUDA 13.5 sm_120 (RTX 5070 Ti Blackwell) runtime.
+- `symon-transformers` (`https://github.com/symoneural/symon-transformers`) — Model architectures, tokenizers & checkpoint conversion utilities.
+- `symon-lmdeploy` (`https://github.com/symoneural/symon-lmdeploy`) — AWQ/FP8 quantization & TurboMind runtime.
+- `symon-mlx` (`https://github.com/symoneural/symon-mlx`) — Apple Silicon array framework for partner/edge nodes.
+- `symon-exllamav3` (`https://github.com/symoneural/symon-exllamav3`) — EXL3 quantization (`convert.py`) & Blackwell CUDA inference kernel library.
+- `SyMonML-PyTorch-Build` (`https://github.com/symoneural/SyMonML-PyTorch-Build`) — Native C++ zero-HTTP `symon-stdio` engine, `apply_symon_arch.py` (`general.architecture = "symon"`), and SyMonML build suite.
+- `symon-mlx-lm` (`https://github.com/symoneural/symon-mlx-lm`) — MLX language model conversion & local runner.
+- `symon-ggml` (`https://github.com/symoneural/symon-ggml`) — Low-level tensor library underlying `symon-llama.cpp`.
